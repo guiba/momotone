@@ -26,7 +26,7 @@ use iced::widget::{
     button, canvas, column, container, pick_list, row, rule, space, text, Column, Row, Scrollable,
 };
 use iced::{alignment, Background, Border, Color, Element, Length, Shadow, Size, Theme};
-use iced::{time, Subscription};
+use iced::{keyboard, time, Subscription};
 
 use crate::core::effects::{
     Effect, CUTOFF_MAX_HARMONICS, CUTOFF_MIN_HARMONICS, DELAY_MAX_MS, VIBRATO_MAX_CENTS,
@@ -76,6 +76,9 @@ enum Message {
     PickRoot(String),
     PickOctaves(usize),
     PickWaveform(Waveform),
+    /// A bare character typed while the window has focus; the root shortcut
+    /// reads `[` and `]` from here.
+    KeyChar(String),
     PickVolume(String),
     ToggleEffect(String),
     /// Trade the pitch and modulator roles between the two hand slots.
@@ -205,6 +208,11 @@ impl Dashboard {
             Message::PickRoot(name) => self.apply(|config| config.set_root(&name)),
             Message::PickOctaves(n) => self.apply(|config| config.set_octaves(n)),
             Message::PickWaveform(waveform) => self.apply(|config| config.set_waveform(waveform)),
+            Message::KeyChar(ch) => match ch.as_str() {
+                "[" => self.nudge_root(-1),
+                "]" => self.nudge_root(1),
+                _ => {}
+            },
             Message::PickVolume(name) => {
                 if let Some(model) = VolumeModel::parse(&name) {
                     let _ = self.control.send(UiCommand::SetVolume(model));
@@ -236,8 +244,29 @@ impl Dashboard {
         }
     }
 
+    /// Step the root by one semitone, the way the `[` / `]` shortcuts do. It
+    /// goes through the same `set_root` path as the picker, so the layout is
+    /// rebuilt and the pipeline is told about the change.
+    fn nudge_root(&mut self, steps: i32) {
+        if let Some(name) = crate::core::scale::shift_root(&self.instrument.root_name, steps) {
+            self.apply(|config| config.set_root(&name));
+        }
+    }
+
     fn subscription(&self) -> Subscription<Message> {
-        time::every(Duration::from_millis(UI_TICK_MS)).map(|_| Message::Tick)
+        Subscription::batch([
+            time::every(Duration::from_millis(UI_TICK_MS)).map(|_| Message::Tick),
+            // The player's hands are in front of the camera, so reaching for the
+            // rail is real friction: the root keys are listenable globally, and
+            // only bare characters are forwarded - everything else stays with
+            // the widgets.
+            keyboard::listen().filter_map(|event| match event {
+                keyboard::Event::KeyPressed {
+                    text: Some(text), ..
+                } => Some(Message::KeyChar(text.to_string())),
+                _ => None,
+            }),
+        ])
     }
 
     fn theme(&self) -> Theme {
@@ -628,12 +657,10 @@ fn instrument_card<'a>(config: &InstrumentConfig) -> Element<'a, Message> {
         .iter()
         .map(|(name, _)| name.to_string())
         .collect();
-    let roots: Vec<String> = [
-        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-    ]
-    .iter()
-    .map(|&name| name.to_string())
-    .collect();
+    let roots: Vec<String> = crate::core::scale::ROOT_NAMES
+        .iter()
+        .map(|&name| name.to_string())
+        .collect();
     let octaves: Vec<usize> = (1..=6).collect();
     let waveforms: Vec<Waveform> = Waveform::all().to_vec();
 
@@ -657,6 +684,7 @@ fn instrument_card<'a>(config: &InstrumentConfig) -> Element<'a, Message> {
                     .width(Length::Fill),
             ]
             .spacing(6),
+            text("[ root down · ] root up").size(10).color(MUTED),
             kv(
                 "keyboard",
                 format!(
