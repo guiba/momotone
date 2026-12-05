@@ -14,7 +14,7 @@ jobs:
     name: fmt · clippy · tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Capture, decoding and image I/O are all pure Rust now, so the only system
       # library left is ALSA, which cpal's alsa-sys finds through pkg-config.
