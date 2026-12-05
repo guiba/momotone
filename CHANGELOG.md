@@ -5,6 +5,15 @@ in parentheses are the branches each phase was developed on.
 
 ## Unreleased
 
+- **Waveform picker draws the wave.** The INSTRUMENT card's timbre `pick_list` is
+  replaced by four tiles, each drawing one cycle of its waveform instead of naming
+  it (`WaveformIcon` in `src/dashboard/gauges.rs`, fed by the new
+  `Waveform::sample` - the ideal, untruncated shape; audio keeps using
+  `sample_band_limited`). The selected tile is traced in the accent green behind an
+  accent border, with hover/press feedback on all four. Clicking writes the same
+  `UiCommand::SetInstrument` as the old dropdown, so a click on the selected wave
+  is still a no-op.
+
 - **Typed CLI flags.** `--waveform`, `--volume`, `--effects`, `--ascii-ramp`, `--scale`
   and `--root` are now parsed by clap value parsers (`src/cli.rs`) instead of being taken
   as strings and re-parsed by hand in `main` after startup. The accepted names and their
