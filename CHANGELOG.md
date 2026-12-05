@@ -3,6 +3,17 @@
 Notes by development phase. Dates are the merge dates in the history; the branch names
 in parentheses are the branches each phase was developed on.
 
+## Unreleased
+
+- **Typed CLI flags.** `--waveform`, `--volume`, `--effects`, `--ascii-ramp`, `--scale`
+  and `--root` are now parsed by clap value parsers (`src/cli.rs`) instead of being taken
+  as strings and re-parsed by hand in `main` after startup. The accepted names and their
+  aliases are unchanged; a bad value now fails at parse time - before a webcam or an ONNX
+  model is opened - with the same "available: ..." list every flag already printed, and the
+  four copy-pasted error blocks in `main` are gone. `--scale` is canonicalised at parse
+  time (`--scale penta` becomes `major pentatonic`), and an empty `--scale` is rejected
+  instead of silently selecting `chromatic`.
+
 ## v0.2.0 — 2026-11-25
 
 - **Unsigned DMG release.** `make release` (and `.github/workflows/release.yml` on a
