@@ -93,6 +93,7 @@ next_frame()  ->  advance()  ->  HandEstimator.update()  ->  Strategy.process() 
 | Module | Responsibility |
 | :--- | :--- |
 | `src/main.rs` | Entry point, `Args` (clap), sink setup, starts the pipeline thread and the iced dashboard. |
+| `src/cli.rs` | clap value parsers for the typed flags (`--waveform`, `--volume`, `--effects`, `--ascii-ramp`, `--scale`, `--root`), so a bad value fails at parse time with the list of available names. |
 | `src/pipeline.rs` | The frame loop: capture → inference → two estimators → modulation → gesture → sinks, plus the `FrameMetrics` snapshot it publishes. Owns `pitch_slot`, the pitch/modulator roles. Hands the frame to the presenter. |
 | `src/core/mod.rs` | Traits (`Sink`, `Strategy`) + `Landmark`, `HandDetectionResult`, `StageTimings`, note range constants. |
 | `src/core/geometry.rs` | Derived hand descriptors (spread, finger extension, tilt, palm length). |

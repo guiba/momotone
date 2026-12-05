@@ -1,4 +1,5 @@
 mod audio;
+mod cli;
 mod core;
 mod dashboard;
 mod gesture;
@@ -19,6 +20,7 @@ use crate::audio::synthesizer::Synthesizer;
 use crate::core::effects::EffectMask;
 use crate::core::event_bus::EventBus;
 use crate::core::frame::Frame;
+use crate::core::instrument::{VolumeModel, Waveform};
 use crate::core::runtime::{control_channel, RuntimeConfig};
 use crate::core::telemetry::FRAME_BUDGET_MS;
 use crate::core::Sink;
@@ -164,14 +166,14 @@ struct Args {
     /// `braille` (dot matrix - good in a terminal, the iced canvas falls back to a
     /// non-monospaced font for those codepoints) or `dots` (sparse halftone).
     /// The dashboard's RENDER card switches ramp at runtime.
-    #[arg(long, default_value = "blocks")]
-    ascii_ramp: String,
+    #[arg(long, default_value = "blocks", value_parser = cli::parse_ramp)]
+    ascii_ramp: Ramp,
 
     /// Which stages are in the effect chain: `lowpass`, `vibrato`, `delay`, or
     /// `none`. The parameters they use are continuous, so a stage can join a note
     /// that is already sounding; the dashboard's EFFECTS card flips them live.
-    #[arg(long, default_value = "lowpass")]
-    effects: String,
+    #[arg(long, default_value = "lowpass", value_parser = cli::parse_effects)]
+    effects: EffectMask,
 
     /// Write each rendered ASCII frame to this file. Handy for checking the art
     /// headlessly, e.g. with `--mode mock --no-ui --ascii-dump art.txt`.
@@ -213,12 +215,13 @@ struct Args {
 
     /// Scale the pitch is quantised to. Quantising means every reachable key is
     /// consonant with every other one, so sweeping the hand cannot clash. Use
-    /// `chromatic` for the old every-semitone behaviour.
-    #[arg(long, default_value = "major pentatonic")]
+    /// `chromatic` for the old every-semitone behaviour. Names are matched
+    /// tolerantly, so `penta` is `major pentatonic`.
+    #[arg(long, default_value = "major pentatonic", value_parser = cli::parse_scale)]
     scale: String,
 
     /// Root of the scale: C, D, Eb, F# ...
-    #[arg(long, default_value = "C")]
+    #[arg(long, default_value = "C", value_parser = cli::parse_root)]
     root: String,
 
     /// Number of octaves the keyboard spans. With a five-degree scale this is the
@@ -227,14 +230,14 @@ struct Args {
     octaves: usize,
 
     /// Oscillator timbre: sine, triangle, square or saw.
-    #[arg(long, default_value = "sine")]
-    waveform: String,
+    #[arg(long, default_value = "sine", value_parser = cli::parse_waveform)]
+    waveform: Waveform,
 
     /// What decides loudness: `proximity` (how close the hand is to the lens, read
     /// from its apparent size), `pinch` (thumb-to-index spread) or `blend` (proximity
     /// sets the ceiling, the pinch decides how much of it is used).
-    #[arg(long, default_value = "proximity")]
-    volume: String,
+    #[arg(long, default_value = "proximity", value_parser = cli::parse_volume)]
+    volume: VolumeModel,
 
     /// Palm-length ratios that bound the proximity band, measured as palm length over
     /// the shorter frame side. `far` is silence, `near` is full volume. On the fixture
@@ -370,52 +373,17 @@ fn main() -> Result<()> {
 
     tracing::info!("starting momotone in {:?} mode", args.mode);
 
-    let waveform = core::instrument::Waveform::parse(&args.waveform).ok_or_else(|| {
-        anyhow::anyhow!(
-            "unknown waveform '{}'; available: {}",
-            args.waveform,
-            core::instrument::Waveform::all()
-                .iter()
-                .map(|w| w.name())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    })?;
-    let instrument =
-        core::instrument::InstrumentConfig::new(&args.scale, &args.root, args.octaves, waveform)?;
-
-    let volume_model = core::instrument::VolumeModel::parse(&args.volume).ok_or_else(|| {
-        anyhow::anyhow!(
-            "unknown volume model '{}'; available: {}",
-            args.volume,
-            core::instrument::VolumeModel::all()
-                .iter()
-                .map(|m| m.name())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    })?;
-
-    let ascii_ramp = Ramp::parse(&args.ascii_ramp).ok_or_else(|| {
-        anyhow::anyhow!(
-            "unknown ascii ramp '{}'; available: {}",
-            args.ascii_ramp,
-            Ramp::names().join(", ")
-        )
-    })?;
-
-    let effects = EffectMask::parse(&args.effects).ok_or_else(|| {
-        anyhow::anyhow!(
-            "unknown effect '{}'; available: {}",
-            args.effects,
-            crate::core::effects::Effect::all()
-                .iter()
-                .map(|effect| effect.name())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    })?;
-    tracing::info!("effect chain: {}", effects.names());
+    // The typed flags (--waveform, --volume, --effects, --ascii-ramp, --scale and
+    // --root) are already parsed and validated by their clap value parsers in
+    // `cli`, before a webcam or an ONNX model is opened; the instrument is the only
+    // thing left to build from them.
+    let instrument = core::instrument::InstrumentConfig::new(
+        &args.scale,
+        &args.root,
+        args.octaves,
+        args.waveform,
+    )?;
+    tracing::info!("effect chain: {}", args.effects.names());
 
     // 1. Headless single-image mode: verify the detector offline.
     if let Some(path) = &args.image {
@@ -534,7 +502,7 @@ fn main() -> Result<()> {
             sink: sink_label.to_string(),
             scale: scale_name,
             root: root_name,
-            volume_model: volume_model.name().to_string(),
+            volume_model: args.volume.name().to_string(),
             feed: false,
             ascii: args.ascii,
             ..StatusView::default()
@@ -558,15 +526,15 @@ fn main() -> Result<()> {
         args.feed_fps,
         args.ascii_fps,
         args.ascii,
-        ascii_ramp,
+        args.ascii_ramp,
     )));
     // The loudness model, its band and the effect chain are runtime knobs, so they
     // live in the same config the dashboard will change later.
     if let Ok(mut config) = control.lock() {
-        config.volume = volume_model;
+        config.volume = args.volume;
         config.proximity_near = args.proximity_near;
         config.proximity_far = args.proximity_far;
-        config.effects = effects;
+        config.effects = args.effects;
     }
 
     let mut pipeline = Pipeline::new(pipeline::PipelineConfig {
@@ -608,7 +576,7 @@ fn main() -> Result<()> {
         }
     });
 
-    let ui_result = dashboard::run(shared, control_tx, instrument, ascii_ramp);
+    let ui_result = dashboard::run(shared, control_tx, instrument, args.ascii_ramp);
 
     running.store(false, Ordering::Relaxed);
     let _ = handle.join();
