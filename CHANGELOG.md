@@ -5,6 +5,14 @@ in parentheses are the branches each phase was developed on.
 
 ## Unreleased
 
+- **Root keyboard shortcuts.** `[` and `]` step the root by one semitone,
+  wrapping inside the octave, so the key can change without leaving the
+  keyboard while the hands are in front of the camera. The dropdown stays as
+  it was; the INSTRUMENT card now carries a one-line hint for the keys. The
+  twelve pitch-class names live in one table (`scale::ROOT_NAMES`), shared by
+  the picker and the shortcut, and `scale::shift_root` resolves the nudge
+  through `root_class`, so an unusual spelling still works.
+
 - **Typed CLI flags.** `--waveform`, `--volume`, `--effects`, `--ascii-ramp`, `--scale`
   and `--root` are now parsed by clap value parsers (`src/cli.rs`) instead of being taken
   as strings and re-parsed by hand in `main` after startup. The accepted names and their

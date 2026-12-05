@@ -75,6 +75,22 @@ pub fn root_class(name: &str) -> Option<u8> {
     Some(((base + offset).rem_euclid(12)) as u8)
 }
 
+/// The twelve pitch-class names in chromatic order, spelled the way the
+/// pickers and the root shortcut write them. One table, so the dropdown and
+/// the keyboard shortcut can never disagree about what "F#" is.
+pub const ROOT_NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+
+/// The root name `steps` semitones away from `name`, wrapping inside the
+/// octave. This is what the dashboard's `[` / `]` shortcuts call; the pitch
+/// class comes from [`root_class`], so an unusual spelling still resolves.
+pub fn shift_root(name: &str, steps: i32) -> Option<String> {
+    let class = root_class(name)?;
+    let next = (class as i32 + steps).rem_euclid(12) as usize;
+    Some(ROOT_NAMES[next].to_string())
+}
+
 /// Is `note` inside `scale` rooted at `root`? Used by the tests and by any
 /// consumer that wants to check a note against a scale.
 #[allow(dead_code)]
@@ -88,6 +104,20 @@ mod tests {
     use super::*;
     use crate::core::grid::GridLayout;
     use crate::core::{NOTE_HIGH, NOTE_LOW};
+
+    #[test]
+    fn the_root_names_round_trip_and_wrap() {
+        for (class, name) in ROOT_NAMES.iter().enumerate() {
+            assert_eq!(root_class(name), Some(class as u8));
+        }
+        assert_eq!(shift_root("B", 1).as_deref(), Some("C"), "wraps up");
+        assert_eq!(shift_root("C", -1).as_deref(), Some("B"), "wraps down");
+        assert_eq!(shift_root("F#", 1).as_deref(), Some("G"));
+        assert_eq!(shift_root("G", 2).as_deref(), Some("A"));
+        assert_eq!(shift_root("C", 12).as_deref(), Some("C"), "a full octave");
+        assert_eq!(shift_root("C", -24).as_deref(), Some("C"));
+        assert_eq!(shift_root("H", 1), None, "an unknown name");
+    }
 
     #[test]
     fn presets_round_trip_by_name() {
