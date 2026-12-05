@@ -7,8 +7,18 @@ use iced::border::Radius;
 use iced::widget::canvas::{Frame, Geometry, LineCap, Path, Program, Stroke};
 use iced::{mouse, Color, Point, Rectangle, Renderer, Size, Theme};
 
+use crate::core::instrument::Waveform;
+
 const BG: Color = Color::from_rgb8(26, 30, 36);
 const GRID: Color = Color::from_rgb8(56, 63, 72);
+
+/// Vertical padding (px) between a wave's peak and the tile edge, so the stroke
+/// is never clipped by the rounded corners.
+const WAVE_INSET: f32 = 3.0;
+
+/// Samples per cycle drawn by [`WaveformIcon`]. Dense enough that a square's
+/// edge stays a step at tile size.
+const WAVE_SAMPLES: usize = 128;
 
 /// Fraction of a track a value fills, clamped so an out-of-range level can never
 /// draw outside the widget. A non-finite level reads as silence rather than drawing
@@ -170,9 +180,124 @@ impl<Message> Program<Message> for Sparkline {
     }
 }
 
+/// One cycle of `waveform` mapped onto `size`: x is the phase 0..1 from left to
+/// right, y is the sample value centred vertically. The canvas y grows
+/// downwards, so a positive sample rises on screen. Values are clamped to
+/// [-1, 1], so a shape can never draw outside the tile. Kept separate from the
+/// drawing so the mapping is testable without a renderer.
+fn wave_points(waveform: Waveform, size: Size) -> Vec<Point> {
+    let mid = size.height * 0.5;
+    let amplitude = (mid - WAVE_INSET).max(0.0);
+    (0..=WAVE_SAMPLES)
+        .map(|i| {
+            let phase = i as f32 / WAVE_SAMPLES as f32;
+            let value = waveform.sample(phase).clamp(-1.0, 1.0);
+            Point::new(phase * size.width, mid - value * amplitude)
+        })
+        .collect()
+}
+
+/// One cycle of a waveform, drawn as a stroke on a tile background: the timbre
+/// picker's buttons in the INSTRUMENT card. `color` is the accent when the wave
+/// is selected and the muted grey otherwise, mirroring [`Meter`] and
+/// [`Sparkline`], which take their colour from the caller.
+#[derive(Debug, Clone, Copy)]
+pub struct WaveformIcon {
+    pub waveform: Waveform,
+    pub color: Color,
+}
+
+impl<Message> Program<Message> for WaveformIcon {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry<Renderer>> {
+        let mut frame = Frame::new(renderer, bounds.size());
+
+        frame.fill(
+            &Path::rounded_rectangle(Point::new(0.0, 0.0), bounds.size(), Radius::new(6.0)),
+            BG,
+        );
+
+        // Zero line, so the wave has a reference - most visibly for the sine,
+        // which hovers around the middle of the tile.
+        let mid = bounds.height * 0.5;
+        frame.stroke(
+            &Path::line(Point::new(0.0, mid), Point::new(bounds.width, mid)),
+            Stroke::default().with_color(GRID).with_width(1.0),
+        );
+
+        let points = wave_points(self.waveform, bounds.size());
+        let wave = Path::new(|builder| {
+            for (i, point) in points.iter().enumerate() {
+                if i == 0 {
+                    builder.move_to(*point);
+                } else {
+                    builder.line_to(*point);
+                }
+            }
+        });
+        frame.stroke(
+            &wave,
+            Stroke::default()
+                .with_color(self.color)
+                .with_width(2.0)
+                .with_line_cap(LineCap::Round),
+        );
+
+        vec![frame.into_geometry()]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wave_cycle_spans_the_width_and_stays_inside_the_tile() {
+        let size = Size::new(100.0, 40.0);
+        for waveform in Waveform::all() {
+            let points = wave_points(waveform, size);
+            assert_eq!(points.len(), WAVE_SAMPLES + 1);
+            assert_eq!(points[0].x, 0.0);
+            assert_eq!(points[WAVE_SAMPLES].x, size.width);
+            assert!(
+                points.iter().all(|p| p.x.is_finite()
+                    && p.y.is_finite()
+                    && (0.0..=size.height).contains(&p.y)),
+                "{waveform} drew outside the tile"
+            );
+        }
+    }
+
+    #[test]
+    fn the_icon_of_a_wave_rises_on_screen() {
+        // Canvas y grows downwards: a positive sample must sit above the zero
+        // line, so the sine's peak is drawn upwards.
+        let size = Size::new(100.0, 40.0);
+        let mid = size.height * 0.5;
+        let sine = wave_points(Waveform::Sine, size);
+        assert!((sine[0].y - mid).abs() < 1e-3, "the cycle starts on zero");
+        assert!(sine[WAVE_SAMPLES / 4].y < mid - 1.0, "the peak rises");
+        assert!(sine[3 * WAVE_SAMPLES / 4].y > mid + 1.0, "the trough falls");
+
+        // A square is high in the first half and low in the second.
+        let square = wave_points(Waveform::Square, size);
+        assert!(square[0].y < mid);
+        assert!(square[WAVE_SAMPLES / 2].y > mid);
+
+        // A saw rises across the cycle and resets at the right edge.
+        let saw = wave_points(Waveform::Saw, size);
+        assert!(saw[0].y > mid);
+        assert!(saw[WAVE_SAMPLES - 1].y < mid);
+        assert!(saw[WAVE_SAMPLES].y > mid);
+    }
 
     #[test]
     fn a_level_outside_the_track_is_clamped_instead_of_overdrawing() {

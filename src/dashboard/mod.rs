@@ -35,7 +35,7 @@ use crate::core::geometry::FINGER_NAMES;
 use crate::core::instrument::{InstrumentConfig, VolumeModel, Waveform};
 use crate::core::runtime::UiCommand;
 use crate::core::telemetry::Latency;
-use crate::dashboard::gauges::{Meter, Sparkline};
+use crate::dashboard::gauges::{Meter, Sparkline, WaveformIcon};
 use crate::dashboard::metrics::{note_frequency, note_name, FrameMetrics};
 use crate::dashboard::skeleton::Skeleton;
 use crate::presentation::ascii::Ramp;
@@ -46,6 +46,9 @@ const UI_TICK_MS: u64 = 33;
 const BG: Color = Color::from_rgb8(16, 19, 24);
 const CARD: Color = Color::from_rgb8(24, 28, 34);
 const CARD_BORDER: Color = Color::from_rgb8(46, 53, 62);
+/// Hover and press feedback for the tile buttons; between CARD and CARD_BORDER.
+const CARD_HOVER: Color = Color::from_rgb8(33, 39, 47);
+const CARD_PRESSED: Color = Color::from_rgb8(19, 22, 27);
 const MUTED: Color = Color::from_rgb8(140, 150, 160);
 const TEXT: Color = Color::from_rgb8(236, 240, 245);
 const VOLUME: Color = Color::from_rgb8(6, 214, 160);
@@ -620,6 +623,55 @@ fn kv<'a>(key: &'a str, value: String) -> Element<'a, Message> {
     .into()
 }
 
+/// The timbre picker: four tiles, each drawing one cycle of its waveform instead
+/// of naming it. The selected tile is traced in the accent green behind an accent
+/// border; the others are muted grey. Clicking a tile sends the same
+/// `PickWaveform` command the old pick_list sent, and `set_waveform` makes a click
+/// on the selected tile a no-op.
+fn waveform_selector(selected: Waveform) -> Element<'static, Message> {
+    Row::with_children(
+        Waveform::all()
+            .into_iter()
+            .map(|waveform| waveform_button(waveform, waveform == selected))
+            .collect::<Vec<_>>(),
+    )
+    .spacing(6)
+    .into()
+}
+
+fn waveform_button(waveform: Waveform, selected: bool) -> Element<'static, Message> {
+    button(
+        canvas(WaveformIcon {
+            waveform,
+            color: if selected { VOLUME } else { MUTED },
+        })
+        .width(Length::Fill)
+        .height(30),
+    )
+    .on_press(Message::PickWaveform(waveform))
+    .padding(4)
+    .style(move |_theme, status| {
+        let (background, border) = match (selected, status) {
+            (_, button::Status::Pressed) => (CARD_PRESSED, CARD_BORDER),
+            (true, _) => (CARD_HOVER, VOLUME),
+            (false, button::Status::Hovered) => (CARD_HOVER, CARD_BORDER),
+            (false, _) => (CARD, CARD_BORDER),
+        };
+        button::Style {
+            background: Some(Background::Color(background)),
+            text_color: TEXT,
+            border: Border {
+                color: border,
+                width: if selected { 1.5 } else { 1.0 },
+                radius: 8.0.into(),
+            },
+            shadow: Shadow::default(),
+            snap: false,
+        }
+    })
+    .into()
+}
+
 /// The instrument controls: scale, root, octave span and timbre. Each pick writes
 /// straight into the shared config and the pipeline re-keys on its next frame, so
 /// nothing here needs a restart.
@@ -635,7 +687,6 @@ fn instrument_card<'a>(config: &InstrumentConfig) -> Element<'a, Message> {
     .map(|&name| name.to_string())
     .collect();
     let octaves: Vec<usize> = (1..=6).collect();
-    let waveforms: Vec<Waveform> = Waveform::all().to_vec();
 
     card(
         "INSTRUMENT",
@@ -651,12 +702,8 @@ fn instrument_card<'a>(config: &InstrumentConfig) -> Element<'a, Message> {
                     .width(Length::Fill),
             ]
             .spacing(6),
-            row![
-                pick_list(octaves, Some(config.octaves), Message::PickOctaves).width(Length::Fill),
-                pick_list(waveforms, Some(config.waveform), Message::PickWaveform)
-                    .width(Length::Fill),
-            ]
-            .spacing(6),
+            pick_list(octaves, Some(config.octaves), Message::PickOctaves).width(Length::Fill),
+            waveform_selector(config.waveform),
             kv(
                 "keyboard",
                 format!(
