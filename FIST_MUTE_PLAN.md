@@ -3,7 +3,9 @@
 *A plan for making a closed fist a mute gesture: hold the fist, the instrument goes
 silent; open the hand, it resumes.*
 
-**Status:** proposal — not implemented. The branch would be `feat/fist-mute`.
+**Status:** implemented on `feat/fist-mute` (PR #15). The threshold
+`FIST_EXTENSION = 0.55` is still uncalibrated on real hands - §1's measurement step
+(`--image` + `--debug` on fist photos) is the one part of this plan left open.
 
 Grounded in the current tree: `src/core/geometry.rs` (the per-finger extension the fist is
 measured from), `src/core/detection_gate.rs` (the two-sided debounce the fist gate reuses),
