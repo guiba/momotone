@@ -42,6 +42,10 @@ pub struct RuntimeConfig {
     /// `near` is full volume.
     pub proximity_near: f32,
     pub proximity_far: f32,
+    /// Whether a closed fist on the pitch hand mutes the instrument while it is
+    /// held. A runtime knob like the loudness model, so a dashboard toggle later
+    /// needs no new plumbing.
+    pub fist_mute: bool,
 }
 
 impl RuntimeConfig {
@@ -59,6 +63,7 @@ impl RuntimeConfig {
             effects: EffectMask::NONE,
             proximity_near: PROXIMITY_NEAR,
             proximity_far: PROXIMITY_FAR,
+            fist_mute: true,
         }
     }
 

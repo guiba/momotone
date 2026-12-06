@@ -369,6 +369,11 @@ impl Pipeline {
             pipeline.estimators[0].set_volume(model, near, far);
             pipeline.estimators[1].set_volume(model, near, far);
             pipeline.metrics.status.volume_model = model.name().to_string();
+            // The fist-mute gesture is armed from the same config, so a run and
+            // a future dashboard toggle can never disagree about whether it is on.
+            for estimator in &mut pipeline.estimators {
+                estimator.set_fist_mute(config.fist_mute);
+            }
             // Which stages are in the chain is a runtime knob too, so the neutral
             // levels start with the enabled mask the run was launched with.
             pipeline.modulation = Modulation::neutral_with(config.effects);
@@ -1019,6 +1024,9 @@ impl Pipeline {
         view.lost_ms = self.last_modulator.elapsed().as_millis() as u64;
         self.metrics.hand.lost_ms = self.last_detection.elapsed().as_millis() as u64;
         self.metrics.hand.jitter_px = pitch.jitter_px;
+        // The mute is part of the snapshot: the HUD shows it, and the pause path
+        // and the budget guard never touch it.
+        self.metrics.status.muted = pitch.muted;
 
         self.metrics.hand.geometry.spread = pitch.geometry.spread;
         self.metrics.hand.geometry.extension = pitch.geometry.extension;
@@ -1059,6 +1067,12 @@ impl Pipeline {
     /// synthesizer keeps oscillating forever. It is announced exactly once, not on
     /// every silent frame.
     fn dispatch_gesture(&mut self, state: &HandState) {
+        // The fist-mute gesture holds the voice silent: a muted hand releases
+        // like a hand that left the view, through the same once-only path. The
+        // gate sits here, above both strategies, so neither has to know about it.
+        if state.muted {
+            return self.release();
+        }
         let Some(performance) = self.strategy.process(state) else {
             return self.release();
         };
@@ -1755,6 +1769,83 @@ mod tests {
         assert!(pipeline.metrics.status.paused);
         assert!(pipeline.metrics.sound.note.is_none());
         assert_eq!(pipeline.metrics.sound.volume, 0.0);
+    }
+
+    #[test]
+    fn a_closed_fist_mutes_the_voice_and_opening_it_resumes() {
+        let TestHarness {
+            mut pipeline,
+            events,
+            ..
+        } = test_pipeline(Box::new(AlwaysOn), None);
+
+        // Presence confirms on the open hand and the note sounds.
+        pipeline.advance(synthetic_frame(0.0, 0)).unwrap();
+        pipeline.advance(synthetic_frame(0.0, 0)).unwrap();
+        assert!(pipeline.metrics.sound.note.is_some());
+
+        // The mock's fist window is 3.0..4.0 s, closed from 3.3 on; the fist
+        // gate needs three consecutive frames on top of the presence gate.
+        pipeline.advance(synthetic_frame(3.4, 0)).unwrap();
+        pipeline.advance(synthetic_frame(3.5, 0)).unwrap();
+        pipeline.advance(synthetic_frame(3.6, 0)).unwrap();
+        assert!(pipeline.metrics.status.muted, "a sustained fist mutes");
+        assert!(pipeline.metrics.sound.note.is_none());
+        assert_eq!(pipeline.metrics.sound.volume, 0.0);
+
+        // Held: no further notes, and no second release.
+        pipeline.advance(synthetic_frame(3.7, 0)).unwrap();
+
+        // Opening the hand survives the grace window, then the voice resumes.
+        for _ in 0..6 {
+            pipeline.advance(synthetic_frame(2.0, 0)).unwrap();
+        }
+        assert!(!pipeline.metrics.status.muted);
+        assert!(pipeline.metrics.sound.note.is_some());
+
+        let sent = events.lock().unwrap().clone();
+        let releases = sent
+            .iter()
+            .filter(|p| matches!(p, Performance::Release))
+            .count();
+        assert_eq!(releases, 1, "a held mute releases once, not per frame");
+    }
+
+    #[test]
+    fn a_disarmed_fist_keeps_playing() {
+        let mut config =
+            RuntimeConfig::new(DEFAULT_FEED_FPS, DEFAULT_ASCII_FPS, false, Ramp::Blocks);
+        config.fist_mute = false;
+        let TestHarness {
+            mut pipeline,
+            events,
+            ..
+        } = test_pipeline_with(
+            Box::new(AlwaysOn),
+            None,
+            config,
+            false,
+            DEFAULT_COLS,
+            0.0,
+            Arc::new(Mutex::new(FrameMetrics::default())),
+        );
+
+        for t in [0.0, 0.0, 3.4, 3.5, 3.6, 3.7] {
+            pipeline.advance(synthetic_frame(t, 0)).unwrap();
+        }
+        assert!(
+            !pipeline.metrics.status.muted,
+            "a disarmed gesture never mutes"
+        );
+        assert!(pipeline.metrics.sound.note.is_some());
+        assert!(
+            !events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|p| matches!(p, Performance::Release)),
+            "no release while the fist gesture is off"
+        );
     }
 
     #[test]

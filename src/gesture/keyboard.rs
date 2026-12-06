@@ -96,6 +96,7 @@ mod tests {
             approach: 0.0,
             geometry: Default::default(),
             jitter_px: 0.0,
+            muted: false,
         }
     }
 

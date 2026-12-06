@@ -91,6 +91,21 @@ pub fn parse_scale(name: &str) -> Result<String, String> {
         })
 }
 
+/// A boolean spelled the way people speak: `on`, `off`, `yes`, `no`, `true`,
+/// `false`, `1`, `0`, case-insensitive. Anything else is rejected with the
+/// accepted spellings, like every other typed flag.
+pub fn parse_on_off(text: &str) -> Result<bool, String> {
+    match text.trim().to_lowercase().as_str() {
+        "on" | "yes" | "true" | "1" => Ok(true),
+        "off" | "no" | "false" | "0" => Ok(false),
+        _ => Err(unknown(
+            "boolean",
+            text,
+            "on, off, yes, no, true, false, 1, 0",
+        )),
+    }
+}
+
 /// A root pitch class: a letter, optionally with an accidental (`F#`, `Bb`,
 /// `c sharp`).
 pub fn parse_root(name: &str) -> Result<String, String> {
@@ -145,6 +160,28 @@ mod tests {
         assert_eq!(parse_scale("Penta"), Ok("major pentatonic".to_string()));
         assert_eq!(parse_root("Bb"), Ok("Bb".to_string()));
         assert_eq!(parse_root(" c sharp "), Ok("c sharp".to_string()));
+    }
+
+    #[test]
+    fn the_on_off_spellings_all_parse() {
+        for text in ["on", "ON", "yes", "true", "1", " True "] {
+            assert_eq!(parse_on_off(text), Ok(true), "{text}");
+        }
+        for text in ["off", "OFF", "no", "false", "0"] {
+            assert_eq!(parse_on_off(text), Ok(false), "{text}");
+        }
+        let err = parse_on_off("maybe").unwrap_err();
+        assert!(err.contains("unknown boolean 'maybe'"), "{err}");
+    }
+
+    #[test]
+    fn the_fist_mute_flag_defaults_on_and_takes_off() {
+        let args = Args::try_parse_from(["momotone"]).unwrap();
+        assert!(args.fist_mute, "the gesture is on by default");
+        let args = Args::try_parse_from(["momotone", "--fist-mute", "off"]).unwrap();
+        assert!(!args.fist_mute, "--fist-mute off disables it");
+        let args = Args::try_parse_from(["momotone", "--fist-mute"]).unwrap();
+        assert!(args.fist_mute, "a bare flag means on");
     }
 
     #[test]

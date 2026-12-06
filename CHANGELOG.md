@@ -5,6 +5,16 @@ in parentheses are the branches each phase was developed on.
 
 ## Unreleased
 
+- **Fist mute.** Holding a closed fist on the pitch hand mutes the instrument: the
+  voice releases through the same once-only path as a lost hand, and comes back
+  when the hand opens. The gesture is measured from `HandGeometry::extension` - the
+  four fingers curled, the thumb deliberately excluded - so it works at any distance
+  and resolution, and debounced by its own gate (three frames to mute, five to
+  release) so a slip of the fingers cannot cut the note. `--fist-mute off`
+  disables it; the header carries a `muted` chip while the fist is held, and the
+  mock hand now closes a fist window over its last 30 frames, so
+  `make mock-trace-check` covers the mute end to end on CI.
+
 - **Typed CLI flags.** `--waveform`, `--volume`, `--effects`, `--ascii-ramp`, `--scale`
   and `--root` are now parsed by clap value parsers (`src/cli.rs`) instead of being taken
   as strings and re-parsed by hand in `main` after startup. The accepted names and their

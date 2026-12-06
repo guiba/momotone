@@ -251,7 +251,7 @@ impl Dashboard {
         let feed = self.metrics.status.feed;
         let ascii = self.metrics.status.ascii;
 
-        let header = row![
+        let mut header = row![
             text("Hand Gesture HUD").size(20),
             text(format!(
                 "{} · {} · {} {} · {}x{} · {} · vol {} · trail {:.0} ms{}",
@@ -277,23 +277,32 @@ impl Dashboard {
             ))
             .size(12)
             .color(MUTED),
-            space::horizontal(),
-            big_button(
+        ];
+        // The mute indicator sits in the header, next to the status line: a
+        // player who never looks at the rail still sees why the voice dropped.
+        if self.metrics.status.muted {
+            header = header.push(muted_chip());
+        }
+        let header = header
+            .push(space::horizontal())
+            .push(big_button(
                 if running { "Stop" } else { "Start" },
                 Message::ToggleRun,
                 if running { ALARM } else { VOLUME },
-            ),
-            small_button(if feed { "hide feed" } else { "feed" }, Message::ToggleFeed,),
-            small_button(
+            ))
+            .push(small_button(
+                if feed { "hide feed" } else { "feed" },
+                Message::ToggleFeed,
+            ))
+            .push(small_button(
                 if ascii { "hide ascii" } else { "ascii" },
                 Message::ToggleAscii,
-            ),
-            small_button("box", Message::ToggleBox),
-            small_button("labels", Message::ToggleLabels),
-            small_button("clear", Message::ClearHistory),
-        ]
-        .spacing(10)
-        .align_y(alignment::Vertical::Center);
+            ))
+            .push(small_button("box", Message::ToggleBox))
+            .push(small_button("labels", Message::ToggleLabels))
+            .push(small_button("clear", Message::ClearHistory))
+            .spacing(10)
+            .align_y(alignment::Vertical::Center);
 
         // The stage is the dominant panel: it fills the whole middle band, and
         // `Skeleton` maps the frame's coordinate space into a letterboxed
@@ -425,6 +434,26 @@ fn small_button<'a>(label: &'a str, message: Message) -> Element<'a, Message> {
             text_color: TEXT,
             border: Border {
                 color: CARD_BORDER,
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            shadow: Shadow::default(),
+            snap: false,
+        })
+        .into()
+}
+
+/// The header's mute indicator: shown while the pitch hand's fist holds the
+/// instrument silent, so a player who never looks at the rail still knows why
+/// the voice dropped.
+fn muted_chip<'a>() -> Element<'a, Message> {
+    container(text("muted").size(12).color(TEXT))
+        .padding([3, 10])
+        .style(|_theme| container::Style {
+            background: Some(Background::Color(ALARM)),
+            text_color: Some(TEXT),
+            border: Border {
+                color: ALARM,
                 width: 1.0,
                 radius: 8.0.into(),
             },
@@ -869,6 +898,14 @@ fn status_card<'a>(metrics: &'a FrameMetrics) -> Element<'a, Message> {
         "STATUS",
         column![
             kv("state", status),
+            kv(
+                "fist mute",
+                if metrics.status.muted {
+                    "held - silent".to_string()
+                } else {
+                    "hand open".to_string()
+                },
+            ),
             kv(
                 "pitch anchor",
                 format!(
