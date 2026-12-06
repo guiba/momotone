@@ -786,7 +786,7 @@
     },
     {
       "frame": 99,
-      "note": 69,
+      "note": 57,
       "frequency": null,
       "volume": 1.0,
       "detected": true,
@@ -794,7 +794,7 @@
     },
     {
       "frame": 100,
-      "note": 69,
+      "note": 57,
       "frequency": null,
       "volume": 1.0,
       "detected": true,
@@ -802,7 +802,7 @@
     },
     {
       "frame": 101,
-      "note": 67,
+      "note": 57,
       "frequency": null,
       "volume": 1.0,
       "detected": true,
@@ -810,145 +810,145 @@
     },
     {
       "frame": 102,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 103,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 104,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 105,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 106,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 107,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 108,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 109,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 110,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 111,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 112,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 113,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 114,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 115,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 116,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 117,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 118,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },
     {
       "frame": 119,
-      "note": 67,
+      "note": null,
       "frequency": null,
-      "volume": 1.0,
+      "volume": 0.0,
       "detected": true,
       "hands": 2
     },

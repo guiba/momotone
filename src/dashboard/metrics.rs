@@ -270,6 +270,8 @@ pub struct StatusView {
     pub waveform: String,
     /// Which signal is driving loudness this run: "proximity", "pinch" or "blend".
     pub volume_model: String,
+    /// True while the pitch hand's closed fist holds the instrument silent.
+    pub muted: bool,
     /// The picture subsystems as the pipeline actually ran them. The dashboard used
     /// to mirror these in its own fields; the budget guard can turn them off without
     /// a click, so a mirror would lie. One writer (the frame loop), one reader (the UI).

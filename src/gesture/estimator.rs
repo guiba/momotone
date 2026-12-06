@@ -18,7 +18,7 @@
 //! every strategy, the geometry recomputed in two places. Now there is one.
 
 use crate::core::detection_gate::DetectionGate;
-use crate::core::geometry::{hand_geometry, HandGeometry};
+use crate::core::geometry::{hand_geometry, is_fist, HandGeometry};
 use crate::core::instrument::VolumeModel;
 use crate::core::{HandDetection, Landmark};
 use crate::gesture::{
@@ -30,6 +30,13 @@ use crate::gesture::{
 /// detections it may survive before it is released.
 const CONFIRM_FRAMES: u32 = 2;
 const GRACE_FRAMES: u32 = 3;
+
+/// The fist gate is wider than the presence gate on purpose: a fist is held,
+/// not glanced at. Three consecutive curled-finger frames (~100 ms at 30 fps)
+/// confirm the mute, and five open-hand frames tolerate a slip before the
+/// voice comes back, so one noisy frame cannot unmute mid-phrase.
+const FIST_CONFIRM_FRAMES: u32 = 3;
+const FIST_GRACE_FRAMES: u32 = 5;
 
 /// A hand, resolved. Everything a strategy needs, in frame pixels.
 #[derive(Debug, Clone, Default)]
@@ -62,6 +69,10 @@ pub struct HandState {
     /// Mean per-landmark displacement from the previous frame, in pixels: how
     /// noisy the model is right now.
     pub jitter_px: f32,
+    /// True while the pitch hand's closed fist holds the instrument silent.
+    /// Debounced by its own gate, and only ever true when the run has the
+    /// fist-mute gesture armed.
+    pub muted: bool,
 }
 
 /// The pipeline's single source of truth about the hand. One instance per run; it
@@ -81,6 +92,10 @@ pub struct HandEstimator {
     proximity: Option<f32>,
     previous_proximity: f32,
     approach: f32,
+    /// The fist-mute debounce, separate from the presence gate.
+    fist_gate: DetectionGate,
+    /// Whether the run has the fist-mute gesture armed at all.
+    fist_mute: bool,
 }
 
 impl Default for HandEstimator {
@@ -103,7 +118,17 @@ impl HandEstimator {
             proximity: None,
             previous_proximity: 0.0,
             approach: 0.0,
+            fist_gate: DetectionGate::new(FIST_CONFIRM_FRAMES, FIST_GRACE_FRAMES),
+            fist_mute: true,
         }
+    }
+
+    /// Arm or disarm the fist-mute gesture without rebuilding the estimator, so
+    /// the tip and proximity smoothing are undisturbed. The gate keeps its
+    /// history either way: a run that disarms and re-arms mid-sweep resumes from
+    /// what the hand was doing, not from a clean slate.
+    pub fn set_fist_mute(&mut self, on: bool) {
+        self.fist_mute = on;
     }
 
     /// Re-arm the loudness model without rebuilding the estimator, so a picker
@@ -151,6 +176,11 @@ impl HandEstimator {
         let jitter_px = landmark_jitter(&self.previous_landmarks, &landmarks);
         let tip = self.smooth_tip(landmarks.get(8));
         let geometry = hand_geometry(&landmarks).unwrap_or_default();
+        // The gate is observed even while the gesture is disarmed, so its
+        // history stays honest: re-arming mid-sweep resumes from what the hand
+        // was doing.
+        let fist = self.fist_gate.observe(is_fist(&geometry));
+        let muted = self.fist_mute && fist;
         let ratio = proximity_ratio(&geometry, frame_size);
         let proximity = self.smooth_proximity(proximity_level(ratio, self.near, self.far));
         let pinch = spread_volume(&landmarks, hand_box);
@@ -173,6 +203,7 @@ impl HandEstimator {
             approach: self.approach,
             geometry,
             jitter_px,
+            muted,
         }
     }
 
@@ -187,6 +218,9 @@ impl HandEstimator {
         self.proximity = None;
         self.previous_proximity = 0.0;
         self.approach = 0.0;
+        // A hand that left the view is not a mute: a re-entering hand has to
+        // earn the fist window again, like every other smoother.
+        self.fist_gate = DetectionGate::new(FIST_CONFIRM_FRAMES, FIST_GRACE_FRAMES);
     }
 
     /// One EMA step on the proximity level, plus the approach rate it implies. The
@@ -274,6 +308,31 @@ mod tests {
 
     fn hand(tip_x: f32, tip_y: f32, thumb_x: f32) -> HandDetection {
         hand_with_palm(tip_x, tip_y, thumb_x, 80.0)
+    }
+
+    /// A 21-point closed fist: palm 80 px (wrist at `(300, 340 + palm)`, middle
+    /// MCP at `(300, 340)`), four fingers curled so each tip sits 0.4 palm
+    /// lengths from its knuckle, thumb tucked against the palm. The index tip
+    /// is curled with the rest - a fist has no pointing finger.
+    fn fist(palm: f32) -> HandDetection {
+        let knuckles = [275.0, 300.0, 325.0, 348.0];
+        let mut landmarks = vec![landmark(300.0, 340.0 + palm)];
+        // Thumb: CMC, MCP, IP, tip, tucked against the palm.
+        landmarks.push(landmark(275.0, 340.0 + palm * 0.3));
+        landmarks.push(landmark(275.0, 340.0 + palm * 0.2));
+        landmarks.push(landmark(275.0, 340.0 + palm * 0.1));
+        landmarks.push(landmark(275.0, 340.0));
+        for &kx in &knuckles {
+            landmarks.push(landmark(kx, 340.0)); // MCP
+            landmarks.push(landmark(kx, 340.0 - palm * 0.2)); // PIP
+            landmarks.push(landmark(kx, 340.0 - palm * 0.35)); // DIP
+            landmarks.push(landmark(kx, 340.0 - palm * 0.4)); // tip
+        }
+        HandDetection {
+            landmarks: Some(landmarks),
+            r#box: Some((200.0, 140.0, 200.0, 200.0)),
+            score: 0.9,
+        }
     }
 
     const FRAME: (usize, usize) = (640, 480);
@@ -378,6 +437,113 @@ mod tests {
         let fresh = estimator.update(Some(&hand(600.0, 60.0, 440.0)), FRAME);
         let tip_x = fresh.tip.0;
         assert!((tip_x - 600.0).abs() < 1e-6, "tip was {tip_x}");
+    }
+
+    #[test]
+    /// The fist gate has its own clock: three consecutive curled-finger frames
+    /// mute, and the wider grace window keeps the mute through a slip.
+    fn a_sustained_fist_mutes_and_opening_the_hand_unmutes() {
+        let mut estimator = HandEstimator::new();
+        // Presence confirms on the second sighting; the hand is open, so the
+        // fist gate has nothing to confirm.
+        assert!(
+            !estimator
+                .update(Some(&hand(300.0, 240.0, 440.0)), FRAME)
+                .muted
+        );
+        assert!(
+            !estimator
+                .update(Some(&hand(300.0, 240.0, 440.0)), FRAME)
+                .muted
+        );
+
+        assert!(
+            !estimator.update(Some(&fist(80.0)), FRAME).muted,
+            "fist frame 1 is still confirming"
+        );
+        assert!(
+            !estimator.update(Some(&fist(80.0)), FRAME).muted,
+            "fist frame 2 is still confirming"
+        );
+        assert!(
+            estimator.update(Some(&fist(80.0)), FRAME).muted,
+            "three consecutive fist frames confirm the mute"
+        );
+
+        // The grace window survives open-hand slips... the gate tolerates five
+        // of them...
+        for _ in 0..5 {
+            assert!(
+                estimator
+                    .update(Some(&hand(300.0, 240.0, 440.0)), FRAME)
+                    .muted
+            );
+        }
+        // ...and the sixth brings the voice back.
+        assert!(
+            !estimator
+                .update(Some(&hand(300.0, 240.0, 440.0)), FRAME)
+                .muted
+        );
+    }
+
+    #[test]
+    /// A two-frame fist is a slip of the fingers, not a gesture: the confirm
+    /// window rejects it and the voice never drops.
+    fn a_fist_blip_does_not_mute() {
+        let mut estimator = HandEstimator::new();
+        estimator.update(Some(&hand(300.0, 240.0, 440.0)), FRAME);
+        estimator.update(Some(&hand(300.0, 240.0, 440.0)), FRAME);
+        assert!(!estimator.update(Some(&fist(80.0)), FRAME).muted);
+        assert!(!estimator.update(Some(&fist(80.0)), FRAME).muted);
+        assert!(
+            !estimator
+                .update(Some(&hand(300.0, 240.0, 440.0)), FRAME)
+                .muted,
+            "two frames of fist are a blip"
+        );
+    }
+
+    #[test]
+    /// A hand that leaves the view is not a mute: the gate resets with every
+    /// other smoother, so a re-entering fist has to earn the window again.
+    fn a_lost_hand_is_not_a_mute() {
+        let mut estimator = HandEstimator::new();
+        // The first frame is still confirming presence, so the fist gate only
+        // starts observing on the second: three observed fist frames mute.
+        estimator.update(Some(&fist(80.0)), FRAME);
+        estimator.update(Some(&fist(80.0)), FRAME);
+        estimator.update(Some(&fist(80.0)), FRAME);
+        assert!(estimator.update(Some(&fist(80.0)), FRAME).muted);
+
+        estimator.update(None, FRAME);
+        estimator.update(None, FRAME);
+        estimator.update(None, FRAME);
+        let lost = estimator.update(None, FRAME);
+        assert!(!lost.present);
+        assert!(!lost.muted, "a hand out of view is silence, not a mute");
+    }
+
+    #[test]
+    /// Disarming the gesture stops the mute at once; re-arming resumes from the
+    /// gate's history, because the gate kept observing while disarmed.
+    fn the_flag_gates_the_mute_without_losing_the_history() {
+        let mut estimator = HandEstimator::new();
+        estimator.set_fist_mute(false);
+        estimator.update(Some(&hand(300.0, 240.0, 440.0)), FRAME);
+        for _ in 0..6 {
+            assert!(
+                !estimator.update(Some(&fist(80.0)), FRAME).muted,
+                "a disarmed gesture never mutes"
+            );
+        }
+
+        estimator.set_fist_mute(true);
+        // The gate was confirming the whole time, so the mute lands at once.
+        assert!(
+            estimator.update(Some(&fist(80.0)), FRAME).muted,
+            "re-arming resumes from the gate's history"
+        );
     }
 
     #[test]

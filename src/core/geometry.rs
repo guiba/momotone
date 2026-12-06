@@ -59,6 +59,21 @@ pub fn hand_geometry(landmarks: &[Landmark]) -> Option<HandGeometry> {
     })
 }
 
+/// Tip-to-knuckle distance, in palm lengths, below which a finger counts as
+/// curled. The module doc on [`HandGeometry::extension`] puts a folded finger at
+/// ~0.3 and a straight one at ~1.1; 0.55 sits between the two with room for a
+/// loose fist. Measure on real hands before tuning (see `FIST_MUTE_PLAN.md`).
+pub const FIST_EXTENSION: f32 = 0.55;
+
+/// A closed fist: the four fingers curled. The thumb is deliberately not part
+/// of the test - its position varies across fist styles (wrapped over the
+/// fingers, tucked against the palm), and including it makes the threshold
+/// fragile. `extension` is normalised by palm length, so the test works at any
+/// distance, resolution and hand tilt.
+pub fn is_fist(geometry: &HandGeometry) -> bool {
+    geometry.extension[1..].iter().all(|&e| e < FIST_EXTENSION)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,6 +120,77 @@ mod tests {
             }
         }
         landmarks
+    }
+
+    /// A hand whose five tip-to-knuckle distances are exactly `ext` (in palm
+    /// lengths), so a test can sit on either side of a threshold without
+    /// geometry noise. Wrist at `(30, palm)` above the middle knuckle at
+    /// `(30, 0)`, so `palm_length` is exactly `palm`.
+    fn hand_with_extensions(ext: [f32; 5], palm: f32) -> HandGeometry {
+        let knuckles = [(0.0, 0.0), (30.0, 0.0), (60.0, 0.0), (90.0, 0.0)];
+        let mut landmarks = vec![Landmark {
+            x: 30.0,
+            y: palm,
+            z: 0.0,
+        }]; // wrist
+            // Thumb: a chain off to the side; its extension is not part of the fist
+            // test, so any sane value will do.
+        for i in 1..5 {
+            landmarks.push(Landmark {
+                x: -20.0,
+                y: palm * (0.5 - i as f32 * 0.1),
+                z: 0.0,
+            });
+        }
+        for (f, &(kx, ky)) in knuckles.iter().enumerate() {
+            let ext = ext[f + 1];
+            landmarks.push(Landmark {
+                x: kx,
+                y: ky,
+                z: 0.0,
+            }); // MCP
+            landmarks.push(Landmark {
+                x: kx,
+                y: ky - ext * palm * 0.5,
+                z: 0.0,
+            });
+            landmarks.push(Landmark {
+                x: kx,
+                y: ky - ext * palm * 0.8,
+                z: 0.0,
+            });
+            landmarks.push(Landmark {
+                x: kx,
+                y: ky - ext * palm,
+                z: 0.0,
+            }); // tip
+        }
+        hand_geometry(&landmarks).unwrap()
+    }
+
+    #[test]
+    fn a_fist_is_four_curled_fingers_and_nothing_else() {
+        let fist = hand_with_extensions([0.4; 5], 100.0);
+        assert!(is_fist(&fist), "all four fingers curled");
+
+        // One straight finger breaks the fist, however curled the rest are.
+        let pointing = hand_with_extensions([0.4, 1.2, 0.4, 0.4, 0.4], 100.0);
+        assert!(!is_fist(&pointing));
+
+        // The threshold sits between the documented folded (~0.3) and straight
+        // (~1.1) readings, with a margin either side.
+        assert!(is_fist(&hand_with_extensions(
+            [0.4, 0.54, 0.54, 0.54, 0.54],
+            100.0
+        )));
+        assert!(!is_fist(&hand_with_extensions(
+            [0.4, 0.56, 0.56, 0.56, 0.56],
+            100.0
+        )));
+
+        // An open hand is not a fist, whatever the thumb does.
+        let open = hand_with_extensions([0.4, 1.4, 1.4, 1.4, 1.4], 100.0);
+        assert!(!is_fist(&open));
     }
 
     #[test]

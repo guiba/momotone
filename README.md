@@ -74,6 +74,7 @@ louder. `Ctrl+C` stops.
 | :--- | :--- |
 | `--gesture position\|theremin` | grid notes vs. continuous pitch |
 | `--volume proximity\|pinch\|blend` | what decides loudness (default: proximity) |
+| `--fist-mute off` | disables the fist-mute gesture. By default a closed fist on the pitch hand mutes the instrument while held - three frames to mute, five to release - and the header shows a `muted` chip while it is held |
 | `--scale`, `--root`, `--octaves` | keyboard layout, e.g. `--scale minor pentatonic --root A` |
 | `--waveform sine\|triangle\|square\|saw` | synthesiser timbre |
 | `--effects lowpass,vibrato,delay` | which stages are in the sound chain (default: `lowpass`; `none` for a bare note). The filter's knee sits at 0.5x-6x the harmonics of the note being played, driven by the modulator hand's proximity |

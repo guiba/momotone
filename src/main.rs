@@ -197,6 +197,19 @@ struct Args {
     #[arg(long, default_value_t = false)]
     landmarker_always: bool,
 
+    /// Mute the instrument while the pitch hand's fist is closed: hold the fist
+    /// and the voice releases, open the hand and it resumes. The gesture is
+    /// debounced (three frames to mute, five to release), so a slip of the
+    /// fingers cannot cut the note. `--fist-mute off` disables it.
+    #[arg(
+        long,
+        default_value_t = true,
+        num_args = 0..=1,
+        default_missing_value = "true",
+        value_parser = cli::parse_on_off
+    )]
+    fist_mute: bool,
+
     /// Write the frame-by-frame sounding trace (note, frequency, volume, detected)
     /// to this JSON file. Pair with `--video` for a reproducible fixture run.
     #[arg(long)]
@@ -535,6 +548,7 @@ fn main() -> Result<()> {
         config.proximity_near = args.proximity_near;
         config.proximity_far = args.proximity_far;
         config.effects = args.effects;
+        config.fist_mute = args.fist_mute;
     }
 
     let mut pipeline = Pipeline::new(pipeline::PipelineConfig {

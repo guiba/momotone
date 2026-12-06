@@ -16,6 +16,21 @@ use crate::core::{HandDetection, HandDetectionResult, Landmark};
 /// after ~41 ms, so a naive sleep makes every mock number 25 % wrong.
 pub const MOCK_CADENCE: std::time::Duration = std::time::Duration::from_millis(33);
 
+/// The per-joint-step curl that folds a mock finger back onto its knuckle, so
+/// every tip lands on its base and `extension` reads ~0: a fist for
+/// [`crate::core::geometry::is_fist`]. The normal animation curls by at most
+/// ~0.9, which a hand can hold for a whole run without ever closing.
+const FIST_CURL: f32 = 4.5;
+
+/// 0 outside the fist window, 1 in its middle: the pitch hand closes over
+/// frames 90..120 (3.0..4.0 s at the mock cadence) with a 0.3 s ramp at each
+/// edge, so the golden trace covers the mute end to end and the gate's
+/// confirm/grace clocks see a hand closing and opening rather than a jump.
+fn fist_window(t: f32) -> f32 {
+    let ramp = |t: f32, lo: f32, hi: f32| ((t - lo) / (hi - lo)).clamp(0.0, 1.0);
+    ramp(t, 3.0, 3.3) * (1.0 - ramp(t, 3.7, 4.0))
+}
+
 /// A synthetic, moving hand shaped like a real one: a wrist, a thumb and four
 /// fingers, each a chain of joints that curls together over time.
 ///
@@ -80,12 +95,17 @@ pub fn synthetic_detection(seconds: f64, pitch_slot: usize) -> HandDetectionResu
     let modulator_x = 480.0 + 120.0 * (t * 0.31).cos();
     let modulator_y = 380.0 + 60.0 * (t * 0.9).sin();
 
+    // The fist window closes the pitch hand's fingers; the modulator keeps its
+    // own animation, so the mute is unambiguously a pitch-hand gesture.
+    let fist = fist_window(t);
+    let pitch_curl = (0.45 + 0.45 * (t * 1.1).sin()) * (1.0 - fist) + FIST_CURL * fist;
+
     let mut hands = vec![
         synthetic_hand(
             pitch_x,
             pitch_y,
             t,
-            0.45 + 0.45 * (t * 1.1).sin(),
+            pitch_curl,
             55.0 + 25.0 * (t * 0.8).cos(),
         ),
         synthetic_hand(
@@ -210,6 +230,49 @@ mod tests {
         assert!(
             (open.spread - closed.spread).abs() > 0.05,
             "the mock hand has to actually move, or the tests prove nothing"
+        );
+    }
+
+    #[test]
+    fn the_mock_run_closes_a_fist_window_for_the_mute_gate() {
+        let geometry = |t: f64| {
+            hand_geometry(
+                synthetic_detection(t, 0)
+                    .pitch()
+                    .unwrap()
+                    .landmarks
+                    .as_ref()
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        assert!(
+            !crate::core::geometry::is_fist(&geometry(1.0)),
+            "the run opens outside the window"
+        );
+        assert!(
+            !crate::core::geometry::is_fist(&geometry(2.0)),
+            "before the window the hand is open"
+        );
+        assert!(
+            crate::core::geometry::is_fist(&geometry(3.5)),
+            "inside the window the pitch hand is a fist"
+        );
+        // The modulator keeps playing through the window: the mute belongs to
+        // the pitch hand alone.
+        assert!(
+            !crate::core::geometry::is_fist(
+                &hand_geometry(
+                    synthetic_detection(3.5, 0)
+                        .modulator()
+                        .unwrap()
+                        .landmarks
+                        .as_ref()
+                        .unwrap()
+                )
+                .unwrap()
+            ),
+            "the modulator hand stays open"
         );
     }
 
